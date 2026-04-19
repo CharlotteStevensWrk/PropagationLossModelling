@@ -1,0 +1,180 @@
+%%{init: {"theme": "dark", "themeVariables": {"actorTextColor": "#e2e8f0", "actorLineColor": "#64748b", "signalColor": "#3b82f6", "signalTextColor": "#e2e8f0"}}}%%
+%% RECT COLOUR KEY
+%% Blue         rgb(30, 58, 138)  — Complete / FINAL
+%% Yellow       rgb(133, 77, 14)  — Tuning potential
+
+sequenceDiagram
+    autonumber
+    participant User
+    participant Pipeline as pipeline.py
+    participant Data as data.py
+    participant Physics as physics.py
+    participant PE3D as propagation_3d.py
+    participant Precomp as precompute.py
+    participant Sens as sensitivity.py
+    participant Global as global_propagation.py
+    participant Viewer as viewer.py
+
+    User->>Pipeline: python -m plm --precompute
+    Pipeline->>Pipeline: argparse dispatch
+
+    rect rgb(30, 58, 138)
+        Note over Pipeline,Data: ENVIRONMENT ASSEMBLY
+        Pipeline->>Precomp: run(gebco, glorys, era5, dutkiewicz)
+        Precomp->>Data: load_gebco(GEBCO_2025_200km.nc)
+        Data-->>Precomp: lat/lon/elevation grid
+        Precomp->>Data: load_glorys(glorys12v1_ei.nc)
+        Data->>Physics: mackenzie_speed_profile(T, S, D)
+        Physics-->>Data: SSProfile per month
+        Data-->>Precomp: monthly SSP fields
+        Precomp->>Data: load_era5(era5_wind_ei_hourly.nc)
+        Data->>Physics: wave_height_from_wind(v10)
+        Physics-->>Data: RMS surface roughness
+        Data-->>Precomp: monthly wind + wave height
+    end
+
+    rect rgb(30, 58, 138)
+        Note over Precomp,PE3D: PHASE 1 — LAYER FIELDS
+        loop 5 events x 12 months x 5 layers
+            Precomp->>PE3D: solve_3d_pe(freq, z_src, max_range, layer, env)
+            PE3D->>PE3D: Collins starter field (Gaussian Green's function)
+            PE3D->>PE3D: split-step Fourier march (CuPy fft2/ifft2 via cuFFT)
+            PE3D->>PE3D: Eckart surface BC, Dutkiewicz seabed absorption
+            PE3D-->>Precomp: planview TL(r,theta), waveguide TL(r,z) at 24 bearings
+        end
+        Precomp->>Precomp: np.savez_compressed to data/precomputed/layers/
+        Note over Precomp: 300 runs, ~10 min GPU, ~2.3 GB
+    end
+
+    rect rgb(30, 58, 138)
+        Note over Precomp,PE3D: PHASE 2 — TIMELAPSE BROADBAND
+        loop 5 events x 12 months x 3 frequencies (capped 500 Hz)
+            Precomp->>PE3D: solve_3d_pe(freq, return_complex=True)
+            PE3D-->>Precomp: complex pressure field for Fourier synthesis
+        end
+        Precomp->>Precomp: np.savez_compressed to data/precomputed/timelapse/
+        Note over Precomp: 180 runs, ~6 min GPU, ~140 MB
+    end
+
+    rect rgb(30, 58, 138)
+        Note over Precomp,Sens: PHASE 3 — SURROGATE TRAINING
+        Precomp->>Sens: generate_lhs_samples(space, n=36)
+        Sens-->>Precomp: 36 Latin hypercube parameter vectors
+        Precomp->>Sens: glq_frequencies(event, n_nodes=3)
+        Sens-->>Precomp: 3 GLQ nodes per event bandwidth
+
+        loop 36 LHS samples x 15 GLQ frequencies
+            Precomp->>PE3D: solve_3d_pe(freq, delta_T, delta_S, c_bottom, z_src)
+            PE3D-->>Precomp: TL field
+        end
+
+        Precomp->>Sens: build_training_data_from_runs(results, samples)
+        Sens-->>Precomp: training dict per bearing per frequency
+
+        rect rgb(30, 58, 138)
+            Note over Sens: PCE FITTING — chaospy order 3
+            Precomp->>Sens: fit_bearing_surrogates(training, space, order=3)
+            Sens->>Sens: chaospy.fit_regression per bearing per freq
+            Sens-->>Precomp: 360 surrogates
+        end
+
+        rect rgb(30, 58, 138)
+            Note over Sens: SOBOL — SALib Saltelli n_mc=1024
+            Precomp->>Sens: sobol_from_surrogates(surrogates, space)
+            Sens-->>Precomp: S1, ST per parameter per bearing
+        end
+
+        Precomp->>Sens: serialise_surrogates(surrogates, sobol, path)
+        Note over Precomp: 540 runs, ~18 min GPU, ~60 MB
+    end
+
+    rect rgb(30, 58, 138)
+        Note over Precomp,Global: PHASE 4 — GLOBAL PROPAGATION (CPU only)
+        Precomp->>Global: extract_global_transects(gebco_global, lat0, lon0)
+        Global-->>Precomp: 360 great-circle depth transects to 20 000 km
+        Precomp->>Precomp: np.savez_compressed global_depths.npz
+
+        loop 5 events x 12 months
+            Precomp->>Precomp: load L4 planview boundary ring
+            Precomp->>Global: march_global(boundary_tl, freq, ranges, depths)
+            Global->>Global: cylindrical spreading + Ainslie absorption + mode stripping
+            Global-->>Precomp: global TL(r,theta) to 20 000 km
+        end
+        Precomp->>Precomp: np.savez_compressed to data/precomputed/global/
+        Note over Precomp: 60 event-month files, no GPU, ~1.5 GB
+    end
+
+    Precomp-->>User: Precompute complete: ~1020 GPU runs + 60 CPU marches
+
+    User->>Pipeline: python -m plm
+    Pipeline->>Viewer: launch(gebco_path)
+
+    rect rgb(30, 58, 138)
+        Note over Viewer: TAB 1 — PLAN VIEW
+        Viewer->>Data: load_gebco + subset_gebco
+        Data-->>Viewer: GEBCO lat/lon/elevation
+        Viewer->>Viewer: GEBCO bathymetry base layer (isobaths, land, ocean)
+        Viewer->>Viewer: load planview npz for event/month/layer
+        Viewer->>Viewer: polar_to_geographic reprojection
+        Viewer->>Viewer: TL overlay with alpha blending
+        Viewer->>Viewer: detection contour where RL > NL
+        Viewer->>Viewer: 3 detector dots at 30, 100, 200 km on 000 bearing
+        Viewer->>Viewer: layer toggles L0-L4, event radio, month selector
+        Viewer-->>User: interactive plan view with additive layers
+    end
+
+    rect rgb(30, 58, 138)
+        Note over Viewer: TAB 2 — WAVEGUIDE
+        Viewer->>Viewer: load waveguide npz at selected bearing
+        Viewer->>Viewer: range-depth TL cross-section
+        Viewer->>Viewer: SSP overlay (blue line)
+        Viewer->>Viewer: NL threshold at receiver depth
+        Viewer->>Viewer: detector dashed lines at 30, 100, 200 km
+        Viewer->>Viewer: same layer state as Tab 1
+        Viewer-->>User: range-depth waveguide at bearing
+    end
+
+    rect rgb(30, 58, 138)
+        Note over Viewer: TAB 3 — TIMELAPSE
+        Viewer->>Viewer: load full-physics planview + 000 deg waveguide
+        Viewer->>Viewer: expanding pulse front mask at c=1450 m/s
+        Viewer->>Viewer: time clock "t = X.X s since event"
+        Viewer->>Viewer: detector dots pulse on arrival
+        Viewer->>Viewer: play / pause / step controls
+        Viewer-->>User: dual-pane timelapse animation
+    end
+
+    rect rgb(30, 58, 138)
+        Note over Viewer: TAB 4 — GLOBAL
+        Viewer->>Viewer: load global npz for event/month
+        Viewer->>Viewer: orthographic projection centred on Elephant Island
+        Viewer->>Viewer: composite local PE + global march TL
+        Viewer->>Viewer: coastline and land masking
+        Viewer-->>User: 20 000 km propagation footprint
+    end
+
+    rect rgb(30, 58, 138)
+        Note over Viewer: TAB 5 — CONSOLE
+        Viewer->>Physics: source_level(event, freq)
+        Physics-->>Viewer: SL dB
+        Viewer->>Physics: wenz_noise(freq, wind, ice)
+        Physics-->>Viewer: NL dB
+        Viewer->>Viewer: TL lookup from precomputed data
+        Viewer->>Viewer: RL = SL - TL, SNR = RL - NL, detection status
+        Viewer->>Viewer: Sobol indices from surrogates_3dpe.pkl
+        Viewer-->>User: detector readout + sensitivity diagnostics
+    end
+
+    rect rgb(133, 77, 14)
+        Note over Viewer: TUNING POTENTIAL
+        Note over PE3D: frequency-dependent dz = lambda/5 for optimal sampling
+        Note over PE3D: 200 km range for low-frequency events
+        Note over PE3D: higher-order Pade coefficients (n_pade > 1)
+        Note over Sens: increase LHS samples from 36 to 256
+        Note over Sens: PCE order 4 for sharper surrogate response
+        Note over Viewer: depth-integrated intensity toggle on Tab 1
+        Note over Viewer: click-to-place source position
+        Note over Viewer: delta-TL overlay between consecutive layers
+    end
+
+    Pipeline-->>User: Complete

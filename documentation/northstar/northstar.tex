@@ -1,0 +1,473 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=25mm,top=30mm,bottom=30mm,headheight=22pt]{geometry}
+\usepackage{graphicx}
+\usepackage[dvipsnames,svgnames,x11names]{xcolor}
+\usepackage{booktabs}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\usepackage{parskip}
+\usepackage{enumitem}
+\usepackage{tabularx}
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}
+\usepackage{natbib}
+\usepackage{pdflscape}
+
+\definecolor{slate900}{HTML}{0f172a}
+\definecolor{slate700}{HTML}{334155}
+\definecolor{slate400}{HTML}{94a3b8}
+\definecolor{cyan500}{HTML}{06b6d4}
+\definecolor{orange500}{HTML}{f97316}
+\definecolor{blue500}{HTML}{3b82f6}
+\definecolor{red500}{HTML}{ef4444}
+\definecolor{green500}{HTML}{22c55e}
+\definecolor{amber500}{HTML}{f59e0b}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue500,
+    urlcolor=cyan500,
+    citecolor=slate700,
+}
+
+\titleformat{\section}
+    {\Large\bfseries\color{slate900}}
+    {\thesection}{1em}{}
+    [\vspace{-0.5em}\textcolor{slate400}{\rule{\textwidth}{0.4pt}}]
+
+\titleformat{\subsection}
+    {\large\bfseries\color{slate700}}
+    {\thesubsection}{1em}{}
+
+\titleformat{\subsubsection}
+    {\normalsize\bfseries\color{slate700}}
+    {\thesubsubsection}{1em}{}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textcolor{slate400}{Ice Event Sound Modelling}}
+\fancyhead[R]{\small\textcolor{slate400}{North Star}}
+\fancyfoot[C]{\small\textcolor{slate400}{\thepage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{slate400}\leaders\hrule height \headrulewidth\hfill}}
+
+\begin{document}
+
+\pagenumbering{roman}
+
+\thispagestyle{empty}
+
+\vspace*{-10mm}
+
+\noindent\includegraphics[width=\textwidth]{global_prop.png}
+
+{\small\color{slate400}\noindent Surrogate-driven geographic transmission loss field, Elephant Island calving front, five baseline scenarios with interactive layer toggling.\par}
+
+
+\newpage
+
+\thispagestyle{empty}
+\vspace*{4cm}
+
+{\Huge\bfseries\color{slate900} Ice Event Sound Modelling\par}
+
+\vspace{1.5cm}
+
+{\Large\color{slate700} Elephant Island Propagation Loss Model\\[0.3em] North Star\par}
+
+\vspace{2cm}
+
+{\large\color{slate400} February 2026\par}
+
+\newpage
+\tableofcontents
+\newpage
+\pagenumbering{arabic}
+
+
+\section{Ground Truth}
+
+This project is about investigating the underwater sound produced by sea ice, how it propagates, and the sensitivity of any received sound to different properties of the ocean environment, such as the speed of sound and other conditions such as the sea surface roughness or more challenging --- the distribution of sea ice at the surface.
+
+Dstl has recently sponsored data collection near Elephant Island. We are interested in this location in particular. For many sonar applications, including defence and security, where we are looking at new sonar concepts and sonar performance, it is important to understand how sound interacts with surfaces or structures. Sound propagation depends on properties such as the speed of sound in sea water, which is a function of ocean properties: temperature, salinity and pressure versus range and depth, sea surface conditions, water depth and sea bottom properties. Most commonly used model is used to calculate the propagation loss.
+
+Propagation loss models are used to estimate the decrease in amplitude as sound propagates away from an event (e.g.\ sound produced by sea ice) and how the received sound (at a hydrophone) has been influenced by different environments.
+
+\textbf{Project question:} Can we model the sound produced by different sea ice events and calculate the propagation loss for those events in different ocean environments to assess the sensitivity of the received sound for different combinations of events and environments?
+
+Every decision in this document, every line of code, and every planned enhancement exists to answer that question. There is no other objective.
+
+
+\section{Decomposition of the Question}
+
+The project question decomposes into four sub-problems, each of which must be solved and then composed into a whole.
+
+\subsection{Ice Event Source Modelling}
+
+What sound does each type of ice event produce? Five event types are modelled: thermal cracking, pressure ridging, small calving, large calving, and iceberg roll. Each produces a characteristic source spectrum $\mathrm{SL}(f)$ in \si{dB} re \SI{1}{\micro\pascal} at \SI{1}{\metre}. The spectra are piecewise power-law fits drawn from the cryoacoustic literature \citep{podolskiy2016, dziak2015, glowacki2016}. Source levels range from \SI{110}{dB} (thermal crack at \SI{200}{\hertz}) to \SI{190}{dB} (large calving at \SI{50}{\hertz}).
+
+\subsection{Propagation Loss Calculation}
+
+How does the sound decrease as it travels through the ocean? This is the core forward model. Sound propagation from the ice event to a distant hydrophone is governed by the parabolic equation (PE), solved numerically by a range-dependent marching algorithm. The implementation uses PyRAM, a Python/Fortran wrapper around the Collins RAM v1.5 solver \citep{collins1993}. The PE accounts for refraction through a vertically varying sound speed profile, interaction with the sea floor, scattering and absorption by sea ice at the surface, and the geometry of the bathymetry along each bearing from the source.
+
+The output is transmission loss $\mathrm{TL}(r, \theta)$ in \si{dB}: the decrease in sound pressure level between the source and a receiver at range $r$ along bearing $\theta$.
+
+\subsection{Environmental Sensitivity}
+
+How sensitive is the received sound to changes in the ocean environment? Six environmental parameters are treated as uncertain: temperature perturbation $\Delta T$, salinity perturbation $\Delta S$, ice thickness $h_\mathrm{ice}$, bottom sound speed $c_b$, source depth $z_s$, and frequency $f$. Polynomial chaos expansion (PCE) surrogates \citep{xiu2002, creamer2006} trained on PE evaluations replace the expensive forward model. Sobol variance decomposition \citep{sobol2001, pecknold2012} quantifies the first-order and total-order sensitivity of transmission loss to each parameter.
+
+\subsection{Detection Assessment}
+
+For a given combination of ice event and ocean environment, can the event be detected at a hydrophone? The received level is $\mathrm{RL} = \mathrm{SL} - \mathrm{TL}$. The event is detectable where $\mathrm{RL}$ exceeds the ambient noise floor $\mathrm{NL}$, i.e.\ where $\mathrm{TL} < \mathrm{SL} - \mathrm{NL}$. This detection threshold varies by event type (different SL), frequency, season, and ice regime (different NL). The geographic locus where $\mathrm{TL}$ equals the threshold defines the detection contour --- the boundary beyond which the event is inaudible.
+
+
+\section{The Vision: Three-Tab Sensitivity Apparatus}
+
+The north star is not a single map. It is an integrated sensitivity exploration tool with three complementary views of the same physics, each answering a different aspect of the project question. The three views share a common control panel and respond to the same environmental parameter state. When a parameter changes, all three views update.
+
+The fundamental principle is \emph{additive sensitivity}: start from the simplest possible acoustic universe (isovelocity water, flat bottom, no ice, no absorption), then add one physical layer at a time and measure precisely what each contributes. This is not merely visual toggling --- it is data-influence toggling. Each layer has a with/without state, and the difference between the TL fields with and without a given layer quantifies that layer's spatial contribution to propagation loss.
+
+\subsection{Tab 1 --- Spatial Plan View}
+
+A geographic map of the ocean around Elephant Island viewed from above. GEBCO bathymetry rendered with bilinear interpolation, isobath contours, and coastline. Transmission loss painted as a semi-transparent colour overlay in real geographic coordinates. Detection contours showing where each event type is audible above ambient noise. This is what exists today.
+
+The spatial view answers: \emph{where} can we detect this event, and how does the detection footprint change as the environment changes?
+
+The additive sensitivity controls are layered toggles with measurable influence. Imagine the baseline: an isovelocity ocean at a reference temperature and salinity, flat \SI{300}{\metre} bottom, no ice, no frequency-dependent absorption. Click a button: the SSP layer activates and the TL field updates to include refraction through the real sound speed profile. The difference between this field and the baseline is the spatial contribution of the sound speed profile alone. Add bathymetry: the field now includes range-dependent bottom interaction. Add ice: the upper boundary becomes lossy. Add the seabed model: bottom loss becomes spatially varying. Each layer is individually toggleable and the delta from the previous state is quantifiable, not just visible.
+
+Temporal evolution overlays onto this view. When an ice event occurs, the pulse front expands outward through the TL field. At each timestep the detection contour updates: first the near-field detects the event, then seconds later the signal reaches more distant hydrophones, and eventually the pulse attenuates below the noise floor everywhere. The spatial view becomes a time-lapse of detectability expanding and then fading.
+
+\subsection{Tab 2 --- Range-Depth Waveguide Section}
+
+A vertical cross-section along a selected bearing from the source. The vertical axis is ocean depth, the horizontal axis is range. The display shows the full range-depth PE transmission loss field: the modal interference pattern, sound channel refraction, bottom reflections, surface scattering from ice, shadow zones, and convergence zones. This is the view that frequency-domain PE field images represent --- the characteristic red-blue-yellow range-depth plots that show exactly how sound energy distributes through the water column.
+
+This view is not merely cosmetic. It is the only way to understand \emph{why} a particular bearing has the TL it does. A high-TL bearing on the plan view might be caused by a shallow shelf that strips out trapped modes, or by an ice layer that absorbs surface-reflected energy, or by a downward-refracting SSP that steers energy into the seabed. The range-depth section makes the mechanism visible.
+
+The bearing selector links to Tab 1: click a bearing on the plan view and Tab 2 updates to show the waveguide section along that bearing. The same additive sensitivity layers apply: toggle the SSP on and watch the sound channel form; toggle ice on and watch the surface-reflected paths attenuate; toggle the seabed model on and watch bottom-interacting energy diminish.
+
+Temporal evolution on this tab shows the pulse front marching left to right through the waveguide cross-section. The broadband PE impulse response, computed by evaluating the frequency-domain field at $N$ frequencies spanning the source bandwidth and inverse-FFT at each range-depth point, animates as a time-stepping wavefront. The viewer watches the initial pulse leave the source, refract through the sound channel, reflect off the bottom, scatter from the ice, and arrive at the receiver depth as a dispersed and multipath-spread signal. This is the most physically intuitive way to understand how the ocean transforms an ice event's acoustic signature.
+
+\subsection{Tab 3 --- Pipeline Console}
+
+The output of each validation stage, the surrogate diagnostics, and the test runner, all presented within the viewer. This eliminates the terminal as the sole interface for running stages A through D and the test suite.
+
+The console displays: Stage A engine validation (PyRAM vs Pekeris convergence); Stage B SSP characterisation (the sound speed profile and its seasonal variants); Stage C bearing-dependent bathymetry comparisons (GEBCO transects, open water vs thick ice); Stage D surrogate fit quality (PCE coefficients, Sobol indices per bearing, cross-validation error). Each stage's output is rendered as formatted text with embedded plots where appropriate.
+
+The test runner panel lists all tests in the suite, runs them on command, and displays pass/fail status with timing. A researcher can launch the viewer, verify the test suite passes, inspect each stage's output, and then switch to Tabs 1 and 2 for exploration --- all within a single application.
+
+
+\section{Current System}
+
+\subsection{Architecture}
+
+The codebase is a Python package (\texttt{plm}) with nine modules orchestrated by \texttt{pipeline.py}. The command-line interface is:
+
+\begin{verbatim}
+    python -m plm --fit          # offline: train 36 surrogates via PyRAM
+    python -m plm                # online: launch interactive viewer
+    python -m plm --validate     # run stages A through D
+    python -m plm --stage X      # run individual stage A, B, C, D, or E
+\end{verbatim}
+
+The system operates in two phases: offline training and online visualisation.
+
+\subsubsection{Offline Phase (\texttt{-{}-fit})}
+
+PyRAM evaluates transmission loss across the six-dimensional parameter space for 36 bearings at \SI{10}{\degree} spacing, each with its own GEBCO-derived bathymetric transect extending \SI{50}{\kilo\metre} from the calving front at \SI{60.72}{\degree}S, \SI{54.42}{\degree}W. A reference bearing receives 256 Latin hypercube samples; the remaining 35 bearings receive 64 samples each (transfer learning). The total cost is 2,496 PE evaluations, parallelised across CPU cores. A third-order PCE surrogate and its Sobol indices are fit per bearing via chaospy \citep{xiu2002} and SALib \citep{salib2017}. The 36 surrogate pairs are serialised to \texttt{surrogates\_36.pkl}.
+
+\subsubsection{Online Phase (\texttt{python -m plm})}
+
+The viewer loads the pickle and the GEBCO grid. For each scenario, the 36 surrogates are evaluated at the scenario's parameter vector (microseconds), yielding a ring of TL values at \SI{20}{\kilo\metre}. These are interpolated azimuthally via cubic spline and extrapolated in range via a depth-aware spreading law. The result is a geographic TL field overlaid on GEBCO bathymetry with bilinear rendering, isobath contours, coastline, and detection threshold contours. The viewer is interactive: radio buttons switch between five baseline scenarios, checkboxes toggle bathymetry/TL/detection layers, keyboard shortcuts control all features, and scroll-wheel zooms with cursor-centred scaling.
+
+This online phase currently implements Tab 1 (spatial plan view) only. Tabs 2 and 3 are planned.
+
+\subsection{Validation Pipeline}
+
+Stages A through D validate the forward model against analytical benchmarks and quantify parameter sensitivity, answering the ground truth question in tabular form before any visualisation.
+
+\vspace{0.5em}
+\begin{center}
+\renewcommand{\arraystretch}{1.4}
+\begin{tabularx}{\textwidth}{c X l}
+    \toprule
+    \textbf{Stage} & \textbf{Purpose} & \textbf{Output} \\
+    \midrule
+    A & Isovelocity benchmark: PyRAM vs Pekeris normal modes vs $20\log R + \alpha R$. Validates the PE engine against known solutions on a flat \SI{300}{\metre} shelf. & Text \\
+    B & Realistic Elephant Island SSP through PyRAM. Shows the effect of the sound speed profile on TL. & Text \\
+    C & Bearing-dependent bathymetry: GEBCO transects at \SI{45}{\degree} and \SI{180}{\degree}. Open water vs thick ice. Shows range-dependent, bearing-dependent, and ice effects. & Text \\
+    D & PCE surrogate fit, Sobol indices, Monte Carlo cross-validation, detection probabilities per event type and season/ice combination. & Text \\
+    \bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Module Inventory}
+
+\vspace{0.5em}
+\begin{center}
+\renewcommand{\arraystretch}{1.4}
+\begin{tabularx}{\textwidth}{l X}
+    \toprule
+    \textbf{Module} & \textbf{Responsibility} \\
+    \midrule
+    \texttt{types.py} & Frozen dataclasses: SSProfile, Bathymetry, Environment, Source, Receiver, IceBoundary, FloorProperties, RAMConfig, PCESurrogate, SobolResult, PipelineContext, ScenarioDef. Parameter validation via \texttt{mk\_environment}. \\
+    \texttt{physics.py} & Mackenzie sound speed, Ainslie absorption, ice/bottom reflection loss, source spectra per event type, ambient noise PSD by season and ice regime. \\
+    \texttt{data.py} & GEBCO loader, 36-transect extraction, synthetic fallback, Elephant Island SSP from CTD data, seasonal SSP perturbation. \\
+    \texttt{propagation.py} & PE forward model: PyRAM dispatch, built-in split-step Fourier fallback, Pekeris normal-mode baseline. \\
+    \texttt{sensitivity.py} & PCE fitting via chaospy, Sobol analysis via SALib, parallel bearing surrogate training, surrogate serialisation. \\
+    \texttt{simulate.py} & Independent Monte Carlo TL sampling for cross-validation against PCE predictions. \\
+    \texttt{evaluate.py} & Inverse classification: estimate source type from received spectrum. Cross-comparison matrix across events and scenarios. \\
+    \texttt{viewer.py} & Interactive geographic viewer: GEBCO bathymetry rendering, surrogate-driven TL field, detection contours, layer toggling, scenario switching, zoom/pan. \\
+    \texttt{pipeline.py} & CLI dispatch, staged validation, offline fitting, online viewer launch. \\
+    \bottomrule
+\end{tabularx}
+\end{center}
+
+
+\section{Known Defects}
+
+The system answers the project question in principle --- it models ice event sound, calculates propagation loss via PE, and assesses sensitivity via Sobol indices. But the current visualisation has specific defects that must be diagnosed and resolved.
+
+\subsection{Single-Range Surrogates}
+
+Each surrogate returns TL at one fixed receiver range (\SI{20}{\kilo\metre}). The viewer extrapolates to all other ranges using an analytical spreading correction:
+\[
+    \mathrm{TL}(r, \theta) = \mathrm{TL}_\mathrm{surr}(\theta) + n(z) \log_{10}\!\left(\frac{r}{r_0}\right) + \alpha \left(r - r_0\right)
+\]
+where $n(z) = 10 + 10(1 - e^{-z/500})$ blends cylindrical and spherical spreading as a function of water depth $z$, and $\alpha$ is the Ainslie absorption coefficient. This is the primary source of visual error: a bearing that crosses a shelf break at \SI{12}{\kilo\metre} has radically different propagation at \SI{5}{\kilo\metre} (trapped modes on the shelf) and \SI{30}{\kilo\metre} (deep-water cylindrical spreading). The surrogate knows only the aggregate at \SI{20}{\kilo\metre} and the analytical correction cannot recover the range structure.
+
+\subsection{Azimuthal Interpolation}
+
+The 36 surrogates are spaced at \SI{10}{\degree}. Where adjacent bearings cross different bathymetric regimes (shelf vs deep water), TL can jump by \SI{30}{\deci\bel} or more between neighbours. Even with cubic spline interpolation, the \SI{10}{\degree} sampling underresolves the shelf break geometry, producing visible sector boundaries in the rendered field.
+
+\subsection{Surrogate Boundary Behaviour}
+
+PCE surrogates can exhibit polynomial ringing at parameter space boundaries. When the viewer queries a surrogate at a specific scenario vector (e.g.\ $\Delta T = 0$, $\Delta S = 0$, $h_\mathrm{ice} = 0$, $c_b = 1650$, $z_s = 5$, $f = 200$), some bearings may return physically implausible TL values if the training samples were sparse near that point. This has not yet been systematically tested.
+
+\subsection{Environmental Placeholders}
+
+The sound speed profile is a single 15-point CTD cast applied uniformly across all bearings. Sea ice is a uniform slab. The seabed is a single set of constants. Source spectra are uncalibrated power-law fits. These are adequate for demonstrating the methodology but do not represent the actual acoustic environment at Elephant Island in any specific month or year.
+
+
+\section{Roadmap}
+
+Each item below addresses a specific aspect of the project question. Items are ordered by impact on the fidelity of the answer.
+
+\subsection{Immediate: Visualisation Diagnostics}
+
+Before adding any new physics or data, diagnose and fix the current display. Automated tests evaluate the surrogate ring at each baseline scenario, verify physical plausibility of TL values (40--\SI{120}{\deci\bel} at \SI{20}{\kilo\metre}), check adjacent-bearing smoothness, verify range correction monotonicity, and confirm that the bearing geometry maps the 36 surrogates evenly around the compass. The goal is to separate data defects from display defects.
+
+\subsection{Range-Depth Waveguide View (Tab 2)}
+
+Implement the range-depth cross-section tab. For a selected bearing, run PyRAM at the current scenario parameters and display the full $\mathrm{TL}(r, z)$ field as a coloured range-depth plot. This requires no new physics --- it is already computed by the PE engine but currently discarded (only the TL at the receiver depth is retained). Retaining and displaying the full field enables visual inspection of the modal structure, shadow zones, and boundary interactions along each bearing.
+
+\subsection{Pipeline Console (Tab 3)}
+
+Embed the output of stages A through D and the test runner into a third tab. Capture \texttt{stdout} from each stage, format as scrollable text with embedded matplotlib figures. Provide a ``run tests'' button that executes \texttt{pytest} as a subprocess and displays results inline. This removes the terminal as a prerequisite for validation and brings the entire workflow into a single application.
+
+\subsection{Additive Sensitivity Layers}
+
+Implement the layer-by-layer data-influence toggles. Define a hierarchy of physical layers: (1) isovelocity baseline, (2) realistic SSP, (3) range-dependent bathymetry, (4) sea ice, (5) frequency-dependent seabed, (6) spatially varying ambient noise. Each layer has a with/without state. The viewer computes the TL field with all active layers and without a deactivated layer, and the difference field is available as a ``delta'' overlay. This transforms the viewer from a visualisation tool into a quantitative sensitivity instrument.
+
+\subsection{Range-Resolved Surrogates}
+
+Replace the single-range surrogate with range-resolved evaluation. Fit surrogates at multiple range points along each bearing (e.g.\ every \SI{1}{\kilo\metre} from \SI{1}{\kilo\metre} to \SI{50}{\kilo\metre}), yielding $36 \times 50 = 1{,}800$ surrogates. The viewer then interpolates bilinearly in range and azimuth, eliminating the analytical spreading correction entirely. The offline cost increases proportionally but the online accuracy improves fundamentally. Range-resolved surrogates are a prerequisite for Tab 2 to display surrogate-driven fields rather than live PE runs, and for temporal evolution to be instantaneous.
+
+\subsection{Broadband PE and Temporal Evolution}
+
+Extend the surrogate architecture to multiple frequencies. Currently each surrogate is trained at a single frequency. To compute the time-domain impulse response, evaluate surrogates at $N$ frequencies spanning the source bandwidth, assemble the complex transfer function $H(f, r, z)$ at each spatial point, and inverse-FFT to recover the time-domain signal $h(t, r, z)$. Convolve with the source waveform to obtain the received signal.
+
+On Tab 1, temporal evolution appears as an expanding detection contour: at $t = 0$ the event occurs, and the pulse front propagates outward at ${\sim}\SI{1500}{\metre/\second}$, reaching \SI{20}{\kilo\metre} after \SI{13}{\second} and \SI{50}{\kilo\metre} after \SI{33}{\second}. At each timestep the detection contour updates to show which regions have received the signal above the noise floor.
+
+On Tab 2, temporal evolution appears as a left-to-right wavefront animation. The pressure field $p(t, r, z)$ is displayed at each timestep, showing the pulse refracting through the sound channel, reflecting off the bottom, scattering from the ice, splitting into multipath arrivals, and eventually attenuating below the noise floor. This is the most physically intuitive way to understand how the ocean transforms an ice event's acoustic signature.
+
+The broadband architecture requires either $N$ surrogate sets (one per frequency, offline cost $\times N$) or a surrogate structure that accepts frequency as an input dimension (already the case --- frequency is parameter 6). With range-resolved surrogates, each evaluation at a single $(r, \theta, f)$ point is a polynomial evaluation taking microseconds. Evaluating 50 range points $\times$ 36 bearings $\times$ 64 frequencies $= 115{,}200$ polynomial evaluations $\approx \SI{1}{\milli\second}$, plus FFT at each point. Full broadband temporal evolution at interactive rates is feasible.
+
+\subsection{Real Sound Speed Profiles}
+
+Replace the hardcoded CTD cast with Copernicus GLORYS12V1 \citep{glorys12v1} monthly temperature and salinity profiles at $1/12^{\circ}$ resolution. This gives spatially and seasonally varying SSPs per bearing, allowing the surrogates to capture the acoustic effect of the Antarctic Circumpolar Current, seasonal surface warming, and winter convective mixing.
+
+\subsection{Real Sea Ice}
+
+Replace the uniform ice slab with NSIDC daily concentration maps \citep{nsidc0051} at \SI{25}{\kilo\metre} resolution. Concentration maps to effective thickness via \citet{worby2008}. This enables the model to show how the detection footprint contracts as ice advances through the austral winter, directly answering the ground truth's interest in the sensitivity of received sound to ice distribution.
+
+\subsection{Spatially Varying Seabed}
+
+Replace the single bottom constant with the Lamont--Doherty global sediment map \citep{dutkiewicz2015} at \SI{5}{arc-min} resolution, converted to geoacoustic properties ($\rho$, $c_b$, $\alpha$) via Hamilton--Bachman \citep{hamilton1982}. Different sediment types along different bearings will produce bearing-dependent bottom loss, adding realism to the directional TL asymmetry.
+
+\subsection{Calibrated Source Spectra}
+
+If recordings from the Dstl Elephant Island deployment become available, calibrate the source spectra against measured ice event waveforms. Otherwise, refine against published Antarctic cryoacoustic measurements from \citet{dziak2015} and \citet{glowacki2016}.
+
+\subsection{Wind-Driven Ambient Noise}
+
+Replace the analytical noise formula with Wenz curves \citep{wenz1962} driven by ERA5 reanalysis wind fields \citep{era5}. This makes the detection threshold spatially and temporally varying, reflecting the actual noise conditions a hydrophone would experience.
+
+
+\begin{landscape}
+\section{Data Sources and Dependencies}
+
+Every dataset and computational dependency listed below is freely and publicly available. Each plugs into a defined function interface.
+
+\vspace{0.3em}
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\scriptsize
+\begin{tabularx}{\linewidth}{l l >{\raggedright\arraybackslash}p{6.5cm} l X}
+    \toprule
+    \textbf{Dataset / Tool} & \textbf{Resolution} & \textbf{Access} & \textbf{Module} & \textbf{Status} \\
+    \midrule
+    \multicolumn{5}{l}{\textbf{Computational Engine}} \\
+    \addlinespace[0.2em]
+    PyRAM (RAM v1.5 via f2py) &
+        --- &
+        \url{https://github.com/marcuskd/pyram} &
+        \texttt{propagation} &
+        \textcolor{green500}{Integrated.} Fortran PE solver with Python bindings. \\
+    chaospy &
+        --- &
+        \url{https://github.com/jonathf/chaospy} &
+        \texttt{sensitivity} &
+        \textcolor{green500}{Integrated.} PCE fitting via Legendre polynomials. \\
+    SALib &
+        --- &
+        \url{https://github.com/SALib/SALib} &
+        \texttt{sensitivity} &
+        \textcolor{green500}{Integrated.} Saltelli sampling and Sobol estimation. \\
+    \addlinespace[0.4em]
+    \multicolumn{5}{l}{\textbf{Bathymetry}} \\
+    \addlinespace[0.2em]
+    GEBCO 2025 &
+        \SI{15}{arc-sec} (${\sim}\SI{450}{\metre}$) &
+        \url{https://download.gebco.net/} &
+        \texttt{data} &
+        \textcolor{green500}{Integrated.} Loaded, cropped, bilinear rendering. \\
+    IBCSO v2 &
+        \SI{500}{\metre} &
+        \url{https://doi.org/10.1594/PANGAEA.937574} &
+        \texttt{data} &
+        \textcolor{slate400}{Optional.} Higher Southern Ocean fidelity. \\
+    \addlinespace[0.4em]
+    \multicolumn{5}{l}{\textbf{Ocean Environment}} \\
+    \addlinespace[0.2em]
+    Copernicus GLORYS12V1 &
+        $1/12^{\circ}$, monthly, 50 levels &
+        \url{https://data.marine.copernicus.eu/} (GLOBAL\_MULTIYEAR\_PHY\_001\_030) &
+        \texttt{data} &
+        \textcolor{red500}{Planned.} Real $T(z)$, $S(z)$ replacing hardcoded SSP. \\
+    \addlinespace[0.4em]
+    \multicolumn{5}{l}{\textbf{Sea Ice}} \\
+    \addlinespace[0.2em]
+    NSIDC-0051 Sea Ice &
+        \SI{25}{\kilo\metre}, daily &
+        \url{https://nsidc.org/data/nsidc-0051} &
+        \texttt{data} &
+        \textcolor{red500}{Planned.} Spatially resolved concentration. \\
+    ICESat-2 ATL20 &
+        \SI{25}{\kilo\metre}, monthly &
+        \url{https://nsidc.org/data/atl20} &
+        \texttt{data} &
+        \textcolor{red500}{Planned.} Satellite-derived ice freeboard/thickness. \\
+    \addlinespace[0.4em]
+    \multicolumn{5}{l}{\textbf{Seabed}} \\
+    \addlinespace[0.2em]
+    Lamont Sediment Map &
+        \SI{5}{arc-min} &
+        \url{https://doi.org/10.1594/IEDA/100231} &
+        \texttt{data} &
+        \textcolor{red500}{Planned.} Sediment type $\rightarrow$ geoacoustic via Hamilton--Bachman. \\
+    \addlinespace[0.4em]
+    \multicolumn{5}{l}{\textbf{Atmospheric / Noise}} \\
+    \addlinespace[0.2em]
+    ERA5 Reanalysis &
+        $0.25^{\circ}$, hourly &
+        \url{https://cds.climate.copernicus.eu/} &
+        \texttt{physics} &
+        \textcolor{red500}{Planned.} Wind fields for Wenz-curve ambient noise. \\
+    \bottomrule
+\end{tabularx}
+\end{center}
+\end{landscape}
+
+
+\section{How the System Answers the Question}
+
+Restating the ground truth question and mapping each clause to the system.
+
+\textbf{Can we model the sound produced by different sea ice events} --- five event types with parametric source spectra in \texttt{physics.py}, evaluated via \texttt{source\_level(event, freq)}. Tab 2 shows the source waveform entering the waveguide.
+
+\textbf{and calculate the propagation loss for those events} --- PyRAM PE solver in \texttt{propagation.py}, computing $\mathrm{TL}(r, z)$ for each event's frequency and source depth along 36 GEBCO bathymetric transects. Tab 1 shows the geographic TL field; Tab 2 shows the range-depth TL field along each bearing.
+
+\textbf{in different ocean environments} --- the six-dimensional parameter space in \texttt{sensitivity.py} spans temperature, salinity, ice thickness, bottom speed, source depth, and frequency. PCE surrogates trained across this space encode TL as a function of environment. Additive sensitivity layers quantify each environmental component's spatial contribution.
+
+\textbf{to assess the sensitivity of the received sound} --- Sobol first-order and total-order indices per parameter, per bearing, displayed in Tab 3. Additive layer toggling on Tabs 1 and 2 provides spatial sensitivity maps. Temporal evolution shows how sensitivity varies with time after the event.
+
+\textbf{for different combinations of events and environments?} --- the interactive viewer evaluates all 36 surrogates at any scenario's parameter vector and renders the geographic TL field in real time. Detection contours show where each event type is audible above ambient noise for any season and ice regime. Switching between scenarios is instantaneous. The three-tab architecture provides plan view, waveguide section, and validation console as complementary perspectives on the same answer.
+
+
+\section{References by System Component}
+
+\subsection{propagation.py --- PE Solver}
+
+\begin{itemize}[leftmargin=2em, itemsep=0.3em]
+    \item \textbf{Collins (1993)} --- RAM: the PE solver that PyRAM wraps. \citep{collins1993}
+    \item \textbf{Collins (1999)} --- Rotated PE for sloping bottoms. Relevant for elastic seabed extension (RAMS). \citep{collins1999}
+    \item \textbf{Tappert (1977)} --- Introduced the parabolic approximation for underwater acoustics. \citep{tappert1977}
+    \item \textbf{Jensen et al.\ (2011)} --- Computational ocean acoustics: PE methods, normal modes, absorbing boundaries. \citep{jensen2011}
+    \item \textbf{Pecknold \& McCammon (2017)} --- Limitations of ray models under ice at low frequency, motivating PE. \citep{pecknold2017}
+    \item \textbf{Erbe, Duncan \& Vigness-Raposa (2022)} --- General underwater sound propagation physics. \citep{erbe2022}
+\end{itemize}
+
+\subsection{sensitivity.py --- PCE Surrogates and Sobol Analysis}
+
+\begin{itemize}[leftmargin=2em, itemsep=0.3em]
+    \item \textbf{Xiu \& Karniadakis (2002)} --- Convergence theory for generalised polynomial chaos. \citep{xiu2002}
+    \item \textbf{Creamer (2006)} --- Polynomial surrogates trained on PE for fast acoustic uncertainty exploration. \citep{creamer2006}
+    \item \textbf{Finette (2006)} --- Stochastic ocean environments coupled to acoustic propagation. \citep{finette2006}
+    \item \textbf{Pecknold \& Osler (2012)} --- Sobol variance decomposition in underwater acoustics. \citep{pecknold2012}
+    \item \textbf{Sobol (2001)} --- Defines $S_1$ and $S_T$ sensitivity indices. \citep{sobol2001}
+    \item \textbf{Herman \& Usher (2017)} --- SALib: open-source sensitivity analysis. \citep{salib2017}
+    \item \textbf{Heaney (2005)} --- Rapid acoustic field computation within uncertainty bounds. \citep{heaney2005}
+    \item \textbf{Guo et al.\ (2018)} --- Kriging surrogates for underwater acoustic propagation. \citep{guo2018}
+\end{itemize}
+
+\subsection{data.py --- Environmental Data}
+
+\begin{itemize}[leftmargin=2em, itemsep=0.3em]
+    \item \textbf{Jean-Michel et al.\ (2021)} --- GLORYS12V1 reanalysis (planned SSP replacement). \citep{glorys12v1}
+    \item \textbf{Storto et al.\ (2020)} --- Impact of ocean analysis schemes on acoustic predictions. \citep{storto2020}
+    \item \textbf{Lermusiaux et al.\ (2010)} --- Propagating oceanographic uncertainty through acoustic models. \citep{lermusiaux2010}
+    \item \textbf{Cavalieri et al.\ (1996)} --- NSIDC sea ice concentration product. \citep{nsidc0051}
+    \item \textbf{Worby et al.\ (2008)} --- Antarctic sea ice thickness distributions. \citep{worby2008}
+    \item \textbf{Dutkiewicz et al.\ (2015)} --- Global seafloor sediment census. \citep{dutkiewicz2015}
+    \item \textbf{Hersbach et al.\ (2020)} --- ERA5 reanalysis for wind-driven noise. \citep{era5}
+\end{itemize}
+
+\subsection{physics.py --- Source Models, Noise, Acoustic Equations}
+
+\begin{itemize}[leftmargin=2em, itemsep=0.3em]
+    \item \textbf{Wenz (1962)} --- Ambient noise spectra. \citep{wenz1962}
+    \item \textbf{Dziak et al.\ (2015)} --- Ambient sound near the Antarctic Peninsula. \citep{dziak2015}
+    \item \textbf{G{\l}owacki, Moskalik \& Deane (2016)} --- Glacier meltwater underwater noise. \citep{glowacki2016}
+    \item \textbf{Podolskiy \& Walter (2016)} --- Cryoseismology: icequake source mechanisms. \citep{podolskiy2016}
+    \item \textbf{Diachok (1976)} --- Acoustic scattering from sea ice. \citep{diachok1976}
+    \item \textbf{Hamilton \& Bachman (1982)} --- Geoacoustic properties of marine sediments. \citep{hamilton1982}
+    \item \textbf{Biot (1956)} --- Elastic waves in fluid-saturated porous solids. \citep{biot1956}
+    \item \textbf{Stoll (1977)} --- Acoustic waves in ocean sediments. \citep{stoll1977}
+\end{itemize}
+
+\subsection{viewer.py --- Rendering}
+
+\begin{itemize}[leftmargin=2em, itemsep=0.3em]
+    \item \textbf{Hunter (2007)} --- Matplotlib rendering backend. \citep{matplotlib2007}
+\end{itemize}
+
+
+\newpage
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+
+\end{document}

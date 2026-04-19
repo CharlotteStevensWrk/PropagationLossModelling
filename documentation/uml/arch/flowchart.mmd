@@ -1,0 +1,33 @@
+---
+title: "Pipeline"
+---
+flowchart TB
+
+    A["Environment Assembly<br/>data.py · physics.py"]
+    B["3D Cylindrical PE<br/>propagation_3d.py"]
+    C["Sensitivity Analysis<br/>sensitivity.py"]
+    D["Precompute Orchestrator<br/>precompute.py"]
+    E["CLI Dispatch<br/>pipeline.py"]
+    G["Global Extrapolation<br/>global_propagation.py"]
+    V["Five-Tab Viewer<br/>viewer.py"]
+
+    E -->|"--precompute"| D
+    E -->|"default"| V
+    A -->|"SSP + bathymetry + seabed + surface"| B
+    B -->|"TL(r,θ,z) fields"| D
+    D -->|"training data"| C
+    C -->|"surrogates + Sobol"| D
+    D -->|"L4 boundary ring"| G
+    G -->|"global npz"| D
+    D -->|"npz atlas"| V
+
+    A -->|"GEBCO grid"| V
+    A -->|"noise floor"| V
+
+    style A fill:#14532d,stroke:#22c55e,color:#e2e8f0
+    style B fill:#14532d,stroke:#22c55e,color:#e2e8f0
+    style C fill:#14532d,stroke:#22c55e,color:#e2e8f0
+    style D fill:#14532d,stroke:#22c55e,color:#e2e8f0
+    style E fill:#14532d,stroke:#22c55e,color:#e2e8f0
+    style G fill:#14532d,stroke:#22c55e,color:#e2e8f0
+    style V fill:#14532d,stroke:#22c55e,color:#e2e8f0

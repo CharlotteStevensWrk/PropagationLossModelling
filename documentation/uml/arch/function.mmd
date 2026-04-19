@@ -1,0 +1,106 @@
+---
+title: "Module Internals"
+---
+flowchart TB
+
+    subgraph PIPELINE["pipeline.py — CLI Dispatch"]
+        direction LR
+        PL1["--precompute"] ~~~ PL2["viewer"]
+    end
+
+    subgraph TYPES["types.py — Shared Definitions"]
+        direction LR
+        T1["Event Types<br/>Layer Configs"] ~~~ T2["Frozen Dataclasses<br/>SSProfile, Bathymetry,<br/>FloorProperties, PE3DConfig"] ~~~ T3["Constants<br/>Frequencies, Detectors,<br/>Singletons, Scenarios"]
+    end
+
+    subgraph PHYSICS["physics.py — Acoustic Equations"]
+        direction LR
+        P1["Mackenzie<br/>Sound Speed"] ~~~ P2["Ainslie<br/>Absorption"] ~~~ P3["Eckart Surface<br/>Scattering"] ~~~ P4["Wenz Noise<br/>Source Spectra"]
+    end
+
+    subgraph DATA["data.py — Data Loading and Grid Construction"]
+        direction LR
+        D1["GEBCO<br/>Bathymetry"] ~~~ D2["GLORYS<br/>SSP Profiles"] ~~~ D3["ERA5 Wind<br/>Wave Height"] ~~~ D4["NSIDC Ice<br/>Dutkiewicz Seabed"] ~~~ D5["Cylindrical<br/>Grid Builders"]
+    end
+
+    subgraph PE3D["propagation_3d.py — 3D Cylindrical PE Solver"]
+        direction LR
+        PE1["CuPy/cuFFT<br/>Split-Step<br/>Fourier March"] ~~~ PE2["Collins Starter<br/>Field"] ~~~ PE3["Layer-Dependent<br/>Environment<br/>Builders"] ~~~ PE4["Eckart Surface BC<br/>Seabed Absorption"]
+    end
+
+    subgraph SENS["sensitivity.py — Surrogate Fitting and Sobol"]
+        direction LR
+        S1["LHS Sampling<br/>GLQ Frequencies"] ~~~ S2["PCE Fitting<br/>chaospy"] ~~~ S3["Sobol Indices<br/>SALib"] ~~~ S4["Serialisation"]
+    end
+
+    subgraph GLOBAL["global_propagation.py — Great-Circle Extrapolation"]
+        direction LR
+        G1["Bathymetric<br/>Transect Extraction"] ~~~ G2["Cylindrical Spreading<br/>+ Absorption March"]
+    end
+
+    subgraph PRECOMP["precompute.py — GPU Orchestrator"]
+        direction LR
+        R1["Phase 1<br/>Layer Fields"] ~~~ R2["Phase 2<br/>Timelapse<br/>Broadband"] ~~~ R3["Phase 3<br/>Surrogate<br/>Training"] ~~~ R4["Phase 4<br/>Global<br/>Propagation"]
+    end
+
+    subgraph VIEWER["viewer.py — Five-Tab Display"]
+        direction LR
+        V1["Plan View · Waveguide · Timelapse · Global · Console"]
+    end
+
+    PIPELINE --> TYPES
+    TYPES --> PHYSICS
+    PHYSICS --> DATA
+    DATA --> PE3D
+    PE3D --> PRECOMP
+    PRECOMP <-->|"surrogates + training data"| SENS
+    PRECOMP <-->|"boundary ring + global depths"| GLOBAL
+    PRECOMP -->|"npz atlas"| VIEWER
+
+    style PIPELINE fill:#1e3a5f,stroke:#3b82f6,color:#e2e8f0
+    style TYPES fill:#1e3a5f,stroke:#3b82f6,color:#e2e8f0
+    style PHYSICS fill:#1e3a5f,stroke:#3b82f6,color:#e2e8f0
+    style DATA fill:#1e3a5f,stroke:#3b82f6,color:#e2e8f0
+    style PE3D fill:#1e3a5f,stroke:#3b82f6,color:#e2e8f0
+    style SENS fill:#1e3a5f,stroke:#3b82f6,color:#e2e8f0
+    style GLOBAL fill:#1e3a5f,stroke:#3b82f6,color:#e2e8f0
+    style PRECOMP fill:#1e3a5f,stroke:#3b82f6,color:#e2e8f0
+    style VIEWER fill:#1e3a5f,stroke:#3b82f6,color:#e2e8f0
+
+    style PL1 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style PL2 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+
+    style T1 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style T2 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style T3 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+
+    style P1 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style P2 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style P3 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style P4 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+
+    style D1 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style D2 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style D3 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style D4 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style D5 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+
+    style PE1 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style PE2 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style PE3 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style PE4 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+
+    style S1 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style S2 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style S3 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style S4 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+
+    style G1 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style G2 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+
+    style R1 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style R2 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style R3 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+    style R4 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
+
+    style V1 fill:#0f172a,stroke:#3b82f6,color:#e2e8f0
